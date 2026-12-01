@@ -121,6 +121,32 @@ file is the cross-repo summary — where the two disagree, that document wins.
    **This also blocks Phase 1 independently of Phase 0.** A node that cannot start a
    pod is not a node to migrate a CNI on, so the host defect is a prerequisite for the
    overlay work as well. It must not be recorded as "probe blocked, proceed anyway".
+
+   **Diagnosis (operator ran the diag bundle on the node, 2026-12-01T060916Z).** The
+   fault is directional and is not load, power, SD card or the runtime: `throttled=0x0`,
+   43.3 °C, 0 OOM, 0 failed units, conntrack 232/131072, eth0 rx errors 0. But
+   `eth0` **transmits and does not receive** — 0/10 to `.55` from a wired node on
+   another switch port while `.48` answers at 0.066 ms from the same pod, and `.54`
+   (wlan0) answers 10/10. Everything else observed is downstream of that: kubelet
+   `:10250` unreachable, image pulls that can never complete (inbound responses),
+   pod DNS failures, sandboxes that never start, and lease loss giving the
+   `Ready=Unknown` flapping. `hostNetwork` egress kept working throughout, which is
+   why the RF stream never looked broken.
+
+   Two traps closed, do not re-open them:
+   - The 6,263 CIFS `reconnect tcon failed rc=-11` lines are **not** a storage fault.
+     `\\192.168.0.77` is up (3/3 ping, tcp/445 open from another host); the Pi is not
+     receiving the replies.
+   - The switch port is exonerated — it was swapped and the loss followed the host.
+
+   **Unresolved: physical cable/PHY versus L2 delivery.** The cheap discriminator is
+   link speed/duplex, the eth0 rx counter delta across a 10-ping test, and the
+   switch's MAC table entry for `.55`, all before swapping the cable. My reason for
+   asking: `.54` and `.55` are in the same L2, so a bridging device advertising
+   `.55`'s MAC would send its unicast traffic to the wrong port while IGMP-snooped
+   multicast still reached the Pi — the same device class as the copier, and it would
+   explain both faults from one cause. If rx counters are clean and the switch is
+   delivering to that port, a new cable changes nothing.
 3. **Conditional on step 2 returning `2.0`:** walk the LAN for a device with both a
    wireless and a wired foothold in this L2: an AP in WDS/repeater mode, a mesh node
    with both backhauls live, or an extender with an Ethernet port. IGMP snooping and
