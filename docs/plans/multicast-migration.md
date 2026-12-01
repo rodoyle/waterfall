@@ -200,6 +200,13 @@ proxying VITA49.2 control traffic.
    should test the sender first: single-homing it (Phase 0 step 2) costs one interface
    down and either removes the duplicate outright or proves the copier lives on the
    wired segment. Naming the device is only required in that second case.
+
+   **A green probe does not retire this risk.** `copies_per_packet == 1.0` shows that
+   a single-homed source does not duplicate *on this L2*. It does not show the copier
+   has stopped duplicating other traffic — a second source, the Phase 2 gateway
+   included, could still be duplicated, and nothing in Phase 0 would notice. Only
+   Phase 3's zero-unattributed-gaps gate catches that. Do not close this risk on a
+   `1.0`; it stays flagged.
 4. **Imperative multicast state.** `cilium multicast add` is per-node and not
    declarative. A node reboot or join silently loses membership. The guardrail
    "pin in version control" cannot be met without a DaemonSet/Job that re-applies
