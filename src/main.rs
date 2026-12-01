@@ -69,15 +69,32 @@ struct SweepEntry {
     kind: &'static str,
     bins: usize,
     samples: u64,
+    /// RF centre this row was captured at, when the producer declared one.
+    ///
+    /// Omitted from the JSON entirely when unknown (the front end reads absence
+    /// as "no claim"), and never back-filled from the feed-wide `/meta` value:
+    /// the front end has to distinguish an exact per-row frequency from a row
+    /// that inherited an approximation before it can label its axis truthfully.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    center_hz: Option<f64>,
+    /// Sample rate this row was captured at, if declared. Same rule as
+    /// [`SweepEntry::center_hz`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sample_rate_hz: Option<f64>,
     intensity: Vec<f32>,
 }
 
 impl SweepEntry {
-    fn from_row(row: waterfall::Row) -> Self {
+    /// `center_hz`/`sample_rate_hz` are the values the caller's producer used for
+    /// this capture, or `None` when it cannot say. Never pass the feed-wide
+    /// `/meta` value as a substitute — see [`SweepEntry::center_hz`].
+    fn from_row(row: waterfall::Row, center_hz: Option<f64>, sample_rate_hz: Option<f64>) -> Self {
         SweepEntry {
             kind: "sweep",
             bins: row.bins.len(),
             samples: row.sample,
+            center_hz,
+            sample_rate_hz,
             intensity: row.bins,
         }
     }
@@ -233,6 +250,12 @@ async fn ingest_handler(
             kind: "sweep",
             bins: row.bins.len(),
             samples: row.sample,
+            // Passed through as received. Deliberately NOT filled from
+            // `request.meta.center_hz`: that is the feed-wide claim, and copying
+            // it here would manufacture a per-row frequency the producer never
+            // asserted, which is the exact lie this field exists to prevent.
+            center_hz: row.center_hz,
+            sample_rate_hz: row.sample_rate_hz,
             intensity: row.bins,
         };
         {
@@ -356,7 +379,9 @@ fn engine_loop(st: Arc<AppState>, sweep_ms: u64, center_hz: f64, sample_rate_hz:
     loop {
         let block = gen_block(HOP_SIZE, &mut phase, &mut rng);
         for row in proc.push_bytes(&block) {
-            let entry = SweepEntry::from_row(row);
+            // The synthetic source has a fixed, known centre, so it declares one
+            // and every row is exact rather than approximate.
+            let entry = SweepEntry::from_row(row, Some(center_hz), Some(sample_rate_hz));
             {
                 let mut p = st.producer.lock().unwrap();
                 p.last_row_at = Some(SystemTime::now());

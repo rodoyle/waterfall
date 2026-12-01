@@ -276,10 +276,16 @@ function renderPlot() {
 // The bridge stream / general source of sweeps.
 let pendingLive = null; // freshest live sweep awaiting a clock tick
 const recentSweeps = []; // last few live rows, for dB auto-ranging
-function pushLiveSweep(arr) {
+const recentCenters = []; // each row's own centre claim (or null), aligned with above
+function pushLiveSweep(arr, row) {
   pendingLive = arr;
   recentSweeps.push(arr);
   if (recentSweeps.length > 32) recentSweeps.shift();
+  // Keep each row's own centre claim alongside it, so the readout can say when
+  // the history on screen spans more than one band (a retune) instead of
+  // presenting a single axis over mixed rows.
+  recentCenters.push(WaterfallAxis.rowAxis(row)?.centerHz ?? null);
+  if (recentCenters.length > 32) recentCenters.shift();
   // Real data present; stop the random demo source.
   config.demo = false;
 }
@@ -326,6 +332,25 @@ function applyMeta(meta) {
   renderPlot();
 }
 
+/// Readout fragments that disclose how good the frequency axis actually is.
+///
+/// Under a retune the waterfall stacks rows from different bands against one
+/// axis; those rows are mislabelled by construction. Rather than hide that, the
+/// readout names it — `approx` when a visible row made no claim, `retuned` when
+/// the visible history spans more than one centre. Nothing changes visually
+/// while the radio holds still, which is the common case.
+function axisHonesty() {
+  const state = WaterfallAxis.rowAxisState(recentCenters);
+  if (state.retuned) {
+    const spans = state.centers
+      .slice(0, 3)
+      .map((hz) => WaterfallAxis.formatHzLabel(hz))
+      .join(" → ");
+    return [`retuned: ${spans}`];
+  }
+  return state.approximate ? ["axis approx"] : [];
+}
+
 function updateStatusReadout() {
   const el = document.getElementById("statusReadout");
   if (!el) return;
@@ -336,6 +361,10 @@ function updateStatusReadout() {
       ? `${WaterfallAxis.formatHzLabel(config.centerHz)} ± ${(config.sampleRateHz / 2e6).toFixed(2)} MHz`
       : "baseband",
     config.status,
+    // Truthfulness of the axis, not decoration: the plot draws one frequency
+    // axis over a 32-row history, so it is only exact when every visible row
+    // declared the same centre. Say so when it is not.
+    ...axisHonesty(),
     config.stale ? "stale" : "fresh",
   ];
   if (c) {

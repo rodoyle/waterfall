@@ -85,6 +85,33 @@ file is the cross-repo summary — where the two disagree, that document wins.
    - The window needs approval from the human, and must not overlap an RF sweep
      window: sigproc drives the channelizer on the same node, so a `wlan0` change
      mid-sweep would confound both experiments at once.
+
+   **Attempted 2026-12-01 — BLOCKED, and this is not a null result.** The window was
+   opened and the change could not be applied: infra has no way to bring the
+   interface down from outside the host, so it needs a `NET_ADMIN` pod scheduled on
+   `rpi-four-2`, and that pod sat Pending for 60 s while the node reported
+   `Ready=True` and answered the kubelet. The node then went `Ready=Unknown`.
+   `wlan0` was verified still up afterwards, so the hypothesis is **untested, not
+   disproved**. Baseline `2.0` (70,511 received / 35,256 distinct) and a second
+   baseline `1.9997` (69,769 / 34,889) three minutes later — read the second as a
+   *reproducibility check on the measurement*, never as evidence against the
+   hypothesis, because nothing was changed.
+
+   Two routes, both needing sign-off above a session:
+   1. **Fix the host first.** A `Ready` label here does not mean the node can start
+      a pod. This is the same stall that has been breaking sigproc's deployments all
+      night (pods Pending, Terminating pods that will not die, image pulls and
+      sandboxes failing while `hostNetwork` workloads keep running), so it is a
+      node-level defect, not a probe problem. `infra`'s
+      `scripts/diagnose-rpi-node.sh` collects what would explain it
+      (undervoltage/throttle, containerd journal, PSI). Until it is addressed, **any
+      pod-based experiment on that node is unreliable** — this is now a prerequisite
+      for more than the copier.
+   2. **Or the operator runs `scripts/rpi-wlan-down-ab.sh` directly on the node.**
+      Same single change, no kubelet involved, keeps the
+      `--i-confirm-stream-egress-eth0` interlock, prints its three preflight checks,
+      and self-restores with `ip link set wlan0 up`. This is what the script was
+      written for.
 3. **Conditional on step 2 returning `2.0`:** walk the LAN for a device with both a
    wireless and a wired foothold in this L2: an AP in WDS/repeater mode, a mesh node
    with both backhauls live, or an extender with an Ethernet port. IGMP snooping and
@@ -273,7 +300,11 @@ unverified.
   (see Risk 6).
 - Which LAN device is the L2 copier (gates Phase 3's "zero unattributed gaps").
   Phase 0 step 2 may answer the direction without ever naming it.
-- Whether the feed can report its own frequency per row (blocks truthful display
-  during a sweep, see `docs/plans/web-ui.md`).
+- ~~Whether the feed can report its own frequency per row~~ — **answered**: it can,
+  the wire format carries it and the front end discloses retune/approximation
+  (`docs/plans/web-ui.md`). What is still open is who fills it: the consumer can only
+  declare its configured centre, so a retune it was not told about remains
+  undetected until a decoded VITA49 context packet or a sweep controller supplies the
+  applied centre.
 - Whether the desktop CubicSDR build supports the `ctrl_addr`/`ctrl_port` device
   string as written.

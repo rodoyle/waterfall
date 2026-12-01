@@ -935,6 +935,7 @@ fn analysis_worker(
     batch: Arc<Mutex<RowBatch>>,
     stats: Arc<Counters>,
     sample_rate: f64,
+    center_hz: f64,
 ) {
     let mut pipeline = PacketProcessor::new(sample_rate);
 
@@ -953,6 +954,14 @@ fn analysis_worker(
             let mut b = batch.lock().expect("batch mutex poisoned");
             b.push(RowDto {
                 sample: row.sample,
+                // The centre this consumer CONFIGURED for the capture. It is a
+                // declaration, not a readback: if the channelizer retunes
+                // without telling us, this is stale and the consumer cannot
+                // know. Per-row rather than per-feed so that a producer which
+                // does know the applied centre (a decoded VITA49 context
+                // packet, or a sweep controller) can say so instead.
+                center_hz: Some(center_hz),
+                sample_rate_hz: Some(sample_rate),
                 bins: row.bins,
             });
             stats.publish_dropped.store(b.dropped(), Ordering::Relaxed);
@@ -1237,9 +1246,10 @@ async fn main() {
     let worker_batch = Arc::clone(&batch);
     let worker_stats = Arc::clone(&stats);
     let worker_rate = cfg.sample_rate;
+    let worker_center = cfg.center_hz;
     std::thread::Builder::new()
         .name("analysis".into())
-        .spawn(move || analysis_worker(rx, worker_batch, worker_stats, worker_rate))
+        .spawn(move || analysis_worker(rx, worker_batch, worker_stats, worker_rate, worker_center))
         .expect("failed to spawn analysis worker");
 
     tokio::spawn(receive_loop(

@@ -15,6 +15,26 @@ use std::collections::VecDeque;
 pub struct RowDto {
     /// Absolute index of this frame's first sample across the whole stream.
     pub sample: u64,
+    /// RF centre frequency this row was captured at, in Hz.
+    ///
+    /// This is the centre the **producer declares** for the capture, not a
+    /// readback of the radio. The distinction matters during a retune: the
+    /// consumer's centre is a CLI flag, so it is stale the moment the radio
+    /// steps, and a producer that cannot know the applied centre must send
+    /// `null` rather than guess. `null` travels as `null` — the web tier must
+    /// never substitute the feed-wide centre on the wire, because the front end
+    /// needs to tell "this row's frequency is exact" from "this row inherited an
+    /// approximation" before it can label an axis honestly.
+    ///
+    /// `#[serde(default)]` keeps a mixed-version rollout working in both
+    /// directions: a consumer that predates the field sends nothing, and a
+    /// bridge that predates it ignores the field.
+    #[serde(default)]
+    pub center_hz: Option<f64>,
+    /// Sample rate this row was captured at, in Hz. Same provenance and same
+    /// `null`-means-unknown rule as [`RowDto::center_hz`].
+    #[serde(default)]
+    pub sample_rate_hz: Option<f64>,
     /// Per-bin dBFS power.
     pub bins: Vec<f32>,
 }
@@ -110,8 +130,35 @@ mod tests {
     fn row(sample: u64) -> RowDto {
         RowDto {
             sample,
+            center_hz: None,
+            sample_rate_hz: None,
             bins: vec![sample as f32],
         }
+    }
+
+    #[test]
+    fn a_row_without_frequency_fields_deserializes_as_unknown() {
+        // A consumer that predates the per-row frequency fields sends neither
+        // key. That must arrive as "unknown", never as a fabricated centre, so a
+        // mixed-version rollout cannot silently promote an approximation to an
+        // exact axis.
+        let json = r#"{"sample":1024,"bins":[-70.5,-71.0]}"#;
+        let row: RowDto = serde_json::from_str(json).expect("deserializes without the fields");
+        assert_eq!(row.sample, 1024);
+        assert_eq!(row.center_hz, None);
+        assert_eq!(row.sample_rate_hz, None);
+    }
+
+    #[test]
+    fn a_row_carries_its_own_centre_through_json() {
+        let mut with_led = row(0);
+        with_led.center_hz = Some(145_000_000.0);
+        with_led.sample_rate_hz = Some(10_000_000.0);
+
+        let json = serde_json::to_string(&with_led).expect("serializes");
+        let back: RowDto = serde_json::from_str(&json).expect("deserializes");
+        assert_eq!(back, with_led);
+        assert_eq!(back.center_hz, Some(145_000_000.0));
     }
 
     #[test]

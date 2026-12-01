@@ -83,6 +83,56 @@ export function applyMetaToConfig(config, meta) {
 }
 
 /**
+ * The axis a single row was captured at, or `null` when it makes no claim.
+ *
+ * A row may carry its own `center_hz`/`sample_rate_hz`. When it does, that is
+ * the exact axis for that row and must win over the feed-wide `/meta` value —
+ * otherwise a retune silently relabels rows that were captured elsewhere. When
+ * it does not, the answer is "no claim" rather than the `/meta` value: the
+ * caller stays free to fall back, but it has to be able to say that fallback is
+ * an approximation instead of presenting it as fact.
+ */
+export function rowAxis(row) {
+  const centerHz = Number(row?.center_hz);
+  const sampleRateHz = Number(row?.sample_rate_hz);
+  if (
+    !Number.isFinite(centerHz) ||
+    centerHz <= 0 ||
+    !Number.isFinite(sampleRateHz) ||
+    sampleRateHz <= 0
+  ) {
+    return null;
+  }
+  return { centerHz, sampleRateHz };
+}
+
+/**
+ * Honesty verdict for the rows currently on screen.
+ *
+ * A waterfall stacks rows in time against a single axis, so it is only exact
+ * when every visible row was captured at the same centre **and** each row said
+ * so. One undistinguished centre is what makes a plot look continuous across a
+ * retune when it is really two different bands stacked together.
+ *
+ * `centers` is the per-row centre claim (or `null`) in display order. Returns
+ * `{ approximate, retuned, claimed, centers }`:
+ *   - `retuned`     — more than one distinct centre in view, i.e. a real retune
+ *   - `approximate` — some row made no claim, or the claims disagree
+ *   - `claimed`     — how many rows declared a centre
+ */
+export function rowAxisState(centers) {
+  const list = Array.isArray(centers) ? centers : [];
+  const known = list.filter((hz) => Number.isFinite(hz) && hz > 0);
+  const distinct = [...new Set(known.map((hz) => Math.round(hz)))];
+  return {
+    approximate: known.length !== list.length || distinct.length > 1,
+    retuned: distinct.length > 1,
+    claimed: known.length,
+    centers: distinct,
+  };
+}
+
+/**
  * Evenly spaced axis labels across `config.freqMin..config.freqMax`.
  *
  * Returns `{ hz, text, fraction }` with `fraction` 0 at the bottom of the plot
@@ -148,6 +198,8 @@ const api = {
   applyMetaToConfig,
   axisLabels,
   autoIntensityRange,
+  rowAxis,
+  rowAxisState,
   DEFAULT_CENTER_HZ,
   DEFAULT_SAMPLE_RATE_HZ,
 };

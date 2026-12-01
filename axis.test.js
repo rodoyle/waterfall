@@ -12,6 +12,8 @@ import {
   binToHz,
   formatHzLabel,
   hzToBin,
+  rowAxis,
+  rowAxisState,
 } from "./axis.js";
 
 const CENTER = 915_000_000;
@@ -139,4 +141,57 @@ test("auto range never returns a degenerate or out-of-bounds window", () => {
   // Nothing usable.
   expect(autoIntensityRange([])).toBeNull();
   expect(autoIntensityRange([new Float32Array([NaN, Infinity])])).toBeNull();
+});
+
+test("a row that declares its own centre wins over the feed-wide value", () => {
+  // The feed claims 915 MHz; this row was captured at 145 MHz during a sweep.
+  // Using the feed-wide value here would mislabel it by 770 MHz.
+  const claim = rowAxis({ center_hz: 145_000_000, sample_rate_hz: 10_000_000 });
+  expect(claim).not.toBeNull();
+  expect(claim.centerHz).toBe(145_000_000);
+  expect(claim.sampleRateHz).toBe(10_000_000);
+});
+
+test("a row with no frequency claim reports none instead of guessing", () => {
+  // null must never be turned into the /meta centre by this helper: the caller
+  // needs to know the axis is approximate, not be handed a plausible number.
+  expect(rowAxis({ sample: 0, bins: [] })).toBeNull();
+  expect(rowAxis(null)).toBeNull();
+  expect(rowAxis({ center_hz: null, sample_rate_hz: null })).toBeNull();
+  expect(rowAxis({ center_hz: 0, sample_rate_hz: 0 })).toBeNull();
+  expect(rowAxis({ center_hz: 915e6 })).toBeNull(); // rate missing
+  expect(rowAxis({ center_hz: NaN, sample_rate_hz: 2e6 })).toBeNull();
+});
+
+test("a history spanning one declared centre is exact", () => {
+  const state = rowAxisState([915e6, 915e6, 915e6]);
+  expect(state.retuned).toBe(false);
+  expect(state.approximate).toBe(false);
+  expect(state.claimed).toBe(3);
+  expect(state.centers).toEqual([915e6]);
+});
+
+test("a retune in view is reported as approximate, not drawn as one band", () => {
+  // Two dwells stacked in the same waterfall: truthful only if disclosed.
+  const state = rowAxisState([145e6, 145e6, 433e6, 433e6]);
+  expect(state.retuned).toBe(true);
+  expect(state.approximate).toBe(true);
+  expect(state.centers).toEqual([145e6, 433e6]);
+});
+
+test("one undeclared row makes the whole axis approximate", () => {
+  const state = rowAxisState([915e6, null, 915e6]);
+  expect(state.approximate).toBe(true);
+  expect(state.retuned).toBe(false); // no contradiction, just an unknown
+  expect(state.claimed).toBe(2);
+});
+
+test("an empty or missing history claims nothing and hides nothing", () => {
+  expect(rowAxisState([])).toEqual({
+    approximate: false,
+    retuned: false,
+    claimed: 0,
+    centers: [],
+  });
+  expect(rowAxisState(undefined).approximate).toBe(false);
 });

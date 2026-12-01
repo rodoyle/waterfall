@@ -76,6 +76,13 @@ with rows pushed from the live feed. All rendering logic already exists and shou
   for frequency. A row without a centre falls back to the feed-wide value **and
   must be labelled as approximate**, not silently promoted to exact.
 
+  **Status: implemented.** `RowDto`/`SweepEntry` carry both fields (omitted when the
+  producer makes no claim), the consumer fills them from its configured centre, and
+  `axis.js` exposes `rowAxis` (per-row, `null` when unclaimed) plus `rowAxisState`
+  (flags `retuned` / `approximate` for the rows on screen). The bridge deliberately
+  does **not** substitute `/meta` for a missing per-row value — that substitution is
+  what the disclosure rule forbids. Tests: `axis.test.js`, `src/publish.rs`.
+
 ## Implementation steps
 
 1. **Add `dataClient.js`** with:

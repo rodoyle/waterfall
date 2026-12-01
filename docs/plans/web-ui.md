@@ -82,6 +82,15 @@ Five rules, in the order they have to be implemented:
    wrong for every row already drawn when the centre steps. Structural fix: each
    row carries `center_hz` and `sample_rate_hz`; `/meta` degrades to feed health
    (producer, freshness, loss counters). Without this no other rule can be honest.
+
+   **Implemented** (`RowDto`/`SweepEntry` carry `center_hz`/`sample_rate_hz`,
+   `axis.js:rowAxis`/`rowAxisState`, readout says `axis approx` or `retuned: A → B`).
+   Two limits are deliberate and stay: the web tier **never** back-fills a missing
+   per-row centre from `/meta`, because that would manufacture a claim the producer
+   did not make; and the consumer's centre is a *declaration* (its `--center-freq`),
+   not a readback, so a retune it was not told about still goes undetected until
+   something that knows the applied centre starts filling the field. Rules 2, 3 and
+   5 remain unbuilt.
 2. **The waterfall is segmented per dwell, not scrolled across retunes.** When the
    centre changes, close the current panel and open a new one labelled with its own
    centre and span. Never relabel a finished panel to the new centre.

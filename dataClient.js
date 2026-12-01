@@ -66,7 +66,10 @@
       if (entry.samples !== undefined)
         lastSamples = Math.max(lastSamples, entry.samples);
       const arr = downsample(entry.intensity, numBins);
-      if (arr && opts.onSweep) opts.onSweep(arr);
+      // The entry's own centre/rate travel with the sweep: a caller that wants
+      // a truthful axis needs to know which band this row came from, and the
+      // feed-wide `/meta` value cannot express a retune.
+      if (arr && opts.onSweep) opts.onSweep(arr, entry);
     }
 
     // ---- WebSocket ----
