@@ -56,7 +56,9 @@ with rows pushed from the live feed. All rendering logic already exists and shou
 - **WebSocket** message per sweep (JSON):
 
   ```json
-  { "type": "sweep", "bins": 4096, "samples": 128, "intensity": [ -70.2, -68.1, ... ] }
+  { "type": "sweep", "bins": 4096, "samples": 128,
+    "center_hz": 915000000.0, "sample_rate_hz": 2000000.0,
+    "intensity": [ -70.2, -68.1, ... ] }
   ```
 
   `intensity` is `Float32Array`-shaped dB magnitude aligned to `config.numBins` /
@@ -64,6 +66,15 @@ with rows pushed from the live feed. All rendering logic already exists and shou
   the full history so the screen fills without waiting.
 - **REST fallback:** `GET /chunks?time=<start>&size=<n>` returns a JSON array of
   sweeps in ascending time order; the client polls when WS is down.
+- **Every row carries its own `center_hz` and `sample_rate_hz` (required).** A
+  feed-wide centre in `/meta` cannot describe a retune: when the radio steps, the
+  axis is retroactively wrong for rows already drawn, and the plot has no way to
+  say so. Per-row centre is what makes the axis correctable rather than
+  approximate, and it is the precondition for the dwell/survey split in
+  `docs/plans/web-ui.md` ("Views under a moving centre frequency"). `/meta` keeps
+  the producer, freshness and loss counters; it stops being the source of truth
+  for frequency. A row without a centre falls back to the feed-wide value **and
+  must be labelled as approximate**, not silently promoted to exact.
 
 ## Implementation steps
 

@@ -46,10 +46,11 @@ Two documented limitations the plan does not mention:
   needs a gateway, and the plan is right to separate them.
 ## Phase 0 — Identify the L2 copier (decided: this comes first)
 
-The duplicate is a LAN device copying the frame, not an application defect. Name
-the device before spending a CNI migration to work around it. A config change on
-one device may fix the duplicate outright, and it establishes whether the
-dual-homed sender is the sole trigger.
+The duplicate is a LAN device copying the frame, not an application defect. Identify
+what causes the copy **before** spending a CNI migration to work around it — either
+by naming the device, or by a single-variable test on the sender (step 2 below). A
+config change on one device may fix the duplicate outright, and it establishes
+whether the dual-homed sender is the sole trigger.
 
 **Authoritative record:** `infra`'s `docs/plans/multicast-duplicate-phase0.md`
 (commit f8bedbb). It owns the gate, the evidence table and the runbook rule. This
@@ -57,22 +58,33 @@ file is the cross-repo summary — where the two disagree, that document wins.
 
 1. Use the frame-identity tooling (`scripts/diag/mcast_frame_identity.py` in
    `infra`) to capture on the wired segment and confirm the duplicate headers.
-2. Walk the LAN for a device with both a wireless and a wired foothold in this
-   L2: an AP in WDS/repeater mode, a mesh node with both backhauls live, or an
-   extender with an Ethernet port. IGMP snooping and a querier should be present.
-3. Identify the device by name, model and port.
-4. **Gate (owner: infra):** the copier is identified by name, model and port, AND
-   one of these is true:
-   - **(a)** a change on that device makes `copies_per_packet` 1.0 at the wired
-     receiver — then the duplicate is fixed at the device and Phases 1-3 are
-     reassessed, possibly cancelled; or
+2. **Cheapest decisive test — single-home the sender, before any inventory.** Bring
+   the wireless foothold down on `rpi-four-2` (`ip link set wlan0 down`, or move
+   the capture pod off that node) and re-run `mcast_duplicate_timing.py` at the
+   wired receiver. One variable, nothing else changed.
+   - `copies_per_packet == 1.0` → the copier needs the wireless foothold in order
+     to put a second copy on the wire. That names the *class* of device (an L2
+     bridge joining the wireless copy onto the wired segment) and, more usefully,
+     proves the plan's own fix works: a single-homed source does not duplicate.
+   - still `2.0` → the copier is on the wired segment itself, and the inventory
+     walk below stops being optional.
+3. **Conditional on step 2 returning `2.0`:** walk the LAN for a device with both a
+   wireless and a wired foothold in this L2: an AP in WDS/repeater mode, a mesh node
+   with both backhauls live, or an extender with an Ethernet port. IGMP snooping and
+   a querier should be present.
+4. Identify the device by name, model and port.
+5. **Gate (owned by `infra`; the clause below is this repo's proposal):** the
+   copier is identified by name, model and port, **or** step 2 returned `1.0`
+   (which identifies its class and proves the fix) — and one of these is true:
+   - **(a)** a change on that device, **or single-homing the sender (step 2)**,
+     makes `copies_per_packet` 1.0 at the wired receiver — then the duplicate is
+     fixed at the device and Phases 1-3 are reassessed, possibly cancelled; or
    - **(b)** the device is proven NOT to be the sole trigger — then Phase 1
      proceeds.
 
    Both are measurable with `scripts/diag/mcast_duplicate_timing.py` and
    `scripts/diag/mcast_frame_identity.py`, already committed in `infra`.
    `copies_per_packet == 1.0` is the pass condition; nothing else counts.
-
 
 ## Phase 1 — Cilium multicast
 
@@ -168,7 +180,9 @@ proxying VITA49.2 control traffic.
    which is the likely trigger. That is not the same as proving the copier is
    gone. If the copier is an AP/WDS repeater that re-injects on its own, it will
    duplicate the gateway's frames too. Phase 3's gate would catch it, but the plan
-   should name the device first.
+   should test the sender first: single-homing it (Phase 0 step 2) costs one interface
+   down and either removes the duplicate outright or proves the copier lives on the
+   wired segment. Naming the device is only required in that second case.
 4. **Imperative multicast state.** `cilium multicast add` is per-node and not
    declarative. A node reboot or join silently loses membership. The guardrail
    "pin in version control" cannot be met without a DaemonSet/Job that re-applies
@@ -200,9 +214,13 @@ proxying VITA49.2 control traffic.
 ## Still open
 
 - **Phase 0 sign-off is infra plus the human.** Sigproc declined to sign its own
-  prerequisite. If the named device turns out to be the sole cause, "duplicate
-  fixed at the device" may make Phases 1-3 unnecessary — that decision needs the
-  human, not a session.
+  prerequisite. If the copier turns out to be the sole cause, "duplicate fixed"
+  may make Phases 1-3 unnecessary — that decision needs the human, not a session.
+- **Naming the copier was never a blocking prerequisite, and it is no longer the
+  first step either.** A LAN inventory is one route to the answer; single-homing the
+  sender (Phase 0 step 2) is a cheaper one that tests the plan's own fix. Both
+  belong to infra and the human. This repo was over-weighting the inventory: it is
+  a suspect list for a device class, not a gate.
 - **Gateway placement is deferred to Phase 2 scheduling.** Sigproc will take the
   recommendation when Phase 2 is actually scheduled; deciding it now would be
   guessing at a design not yet reached. Sigproc would rather reuse this repo's
@@ -226,5 +244,8 @@ unverified.
 
 - Kernel version on `rpi-four-2` (gates Phase 1).
 - Which LAN device is the L2 copier (gates Phase 3's "zero unattributed gaps").
+  Phase 0 step 2 may answer the direction without ever naming it.
+- Whether the feed can report its own frequency per row (blocks truthful display
+  during a sweep, see `docs/plans/web-ui.md`).
 - Whether the desktop CubicSDR build supports the `ctrl_addr`/`ctrl_port` device
   string as written.

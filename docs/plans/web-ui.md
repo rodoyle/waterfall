@@ -67,3 +67,36 @@ App
 │ └── /geo
 ├── RightRail
 └── StatusBar
+
+## Views under a moving centre frequency (decided 2026-12-01)
+
+A live PSD/waterfall is a **dwell** view: it is truthful only while the centre
+frequency holds still. During a wide-band survey — or any time the RF centre is
+stepping rapidly — the live spectrogram is not the right UI, and making it chase
+the retune does not fix it. It just lies more precisely, one row at a time.
+
+Five rules, in the order they have to be implemented:
+
+1. **A plot may only draw a row at that row's own centre.** Today `/meta` carries
+   one centre for the whole feed and rows carry none, so the axis is retroactively
+   wrong for every row already drawn when the centre steps. Structural fix: each
+   row carries `center_hz` and `sample_rate_hz`; `/meta` degrades to feed health
+   (producer, freshness, loss counters). Without this no other rule can be honest.
+2. **The waterfall is segmented per dwell, not scrolled across retunes.** When the
+   centre changes, close the current panel and open a new one labelled with its own
+   centre and span. Never relabel a finished panel to the new centre.
+3. **A survey is a different plot, not a wider waterfall.** Fixed absolute axis
+   spanning the surveyed range, accumulating per-bin **max-hold** (peak) and
+   **occupancy %** (fraction of dwells above threshold). Resolution stays honest:
+   dwells do not overlap, so unobserved gaps are drawn as gaps.
+4. **Never fabricate coverage.** No interpolation across a retune, no stretching a
+   2 MS/s dwell to fill the surveyed range, no holding the last frame while the
+   radio is elsewhere. A gap is the correct rendering of "not observed".
+5. **When the centre changes faster than the display can label it, drop the live
+   spectrogram.** Show the sweep schedule (dwell list, range, cadence) plus the
+   occupancy view. This is the honest answer to "not the most appropriate UI",
+   and it is a mode the operator should not have to infer.
+
+Consequence for the StatusBar: under a sweep it shows the **surveyed range plus the
+current dwell**, not a single centre with a ± span. A single centre there is the
+same lie in miniature.
