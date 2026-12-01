@@ -97,7 +97,10 @@ file is the cross-repo summary — where the two disagree, that document wins.
    *reproducibility check on the measurement*, never as evidence against the
    hypothesis, because nothing was changed.
 
-   Two routes, both needing sign-off above a session:
+   Two routes, both needing sign-off above a session. **Decided 2026-12-01: route 1,
+   and the probe does not re-run until the node can start a pod** — no second attempt
+   into the same failure, and a `Ready` label alone is not sufficient evidence that it
+   can.
    1. **Fix the host first.** A `Ready` label here does not mean the node can start
       a pod. This is the same stall that has been breaking sigproc's deployments all
       night (pods Pending, Terminating pods that will not die, image pulls and
@@ -111,7 +114,13 @@ file is the cross-repo summary — where the two disagree, that document wins.
       Same single change, no kubelet involved, keeps the
       `--i-confirm-stream-egress-eth0` interlock, prints its three preflight checks,
       and self-restores with `ip link set wlan0 up`. This is what the script was
-      written for.
+      written for. Kept as the fallback rather than deleted: if the host defect turns
+      out to be hardware or power with no quick fix, this is how the copier question
+      still gets answered.
+
+   **This also blocks Phase 1 independently of Phase 0.** A node that cannot start a
+   pod is not a node to migrate a CNI on, so the host defect is a prerequisite for the
+   overlay work as well. It must not be recorded as "probe blocked, proceed anyway".
 3. **Conditional on step 2 returning `2.0`:** walk the LAN for a device with both a
    wireless and a wired foothold in this L2: an AP in WDS/repeater mode, a mesh node
    with both backhauls live, or an extender with an Ethernet port. IGMP snooping and
