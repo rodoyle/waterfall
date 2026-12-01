@@ -147,6 +147,22 @@ file is the cross-repo summary — where the two disagree, that document wins.
    multicast still reached the Pi — the same device class as the copier, and it would
    explain both faults from one cause. If rx counters are clean and the switch is
    delivering to that port, a new cable changes nothing.
+
+   **The reading is fixed before the measurement runs**, so the result cannot be
+   argued after the fact. Read-only operator block (no writes, no interface change):
+   `ethtool eth0` speed/duplex, `/sys/class/net/eth0/statistics/rx_*` before and
+   after a 10-ping test, `ethtool -S eth0` error counters, and the switch's MAC
+   table entry for `192.168.0.55`.
+   - `rx_packets` does **not** increase during the ping **and** the switch has `.55`
+     on a different port → frames go to the wrong port. L2 delivery, not the cable.
+   - `rx_packets` **does** increase while replies never arrive → frames arrive and
+     are eaten by the host or the L2 (host stack / duplicate MAC). Not the cable.
+   - rx CRC/FCS/length errors climb, or the link is at 100 Mb / half duplex → cable
+     or PHY, one bad direction, and the cable swap is the right next move.
+
+   If this convicts a bridging device, **Phase 0 collapses into one LAN fix**: the
+   same device explains the duplicate frames and the unreachable `.55`, and the CNI
+   migration's premise changes with it.
 3. **Conditional on step 2 returning `2.0`:** walk the LAN for a device with both a
    wireless and a wired foothold in this L2: an AP in WDS/repeater mode, a mesh node
    with both backhauls live, or an extender with an Ethernet port. IGMP snooping and
