@@ -53,27 +53,44 @@ config change on one device may fix the duplicate outright, and it establishes
 whether the dual-homed sender is the sole trigger.
 
 **Authoritative record:** `infra`'s `docs/plans/multicast-duplicate-phase0.md`
-(commit f8bedbb). It owns the gate, the evidence table and the runbook rule. This
+(commits f8bedbb, 5125567). It owns the gate, the evidence table and the runbook rule. This
 file is the cross-repo summary — where the two disagree, that document wins.
 
 1. Use the frame-identity tooling (`scripts/diag/mcast_frame_identity.py` in
    `infra`) to capture on the wired segment and confirm the duplicate headers.
-2. **Cheapest decisive test — single-home the sender, before any inventory.** Bring
-   the wireless foothold down on `rpi-four-2` (`ip link set wlan0 down`, or move
-   the capture pod off that node) and re-run `mcast_duplicate_timing.py` at the
-   wired receiver. One variable, nothing else changed.
+2. **Cheapest decisive test — single-home the sender, before any inventory.** Take
+   the wireless foothold down on `rpi-four-2` and re-run `mcast_duplicate_timing.py`
+   at the wired receiver. One variable, nothing else changed. Use infra's interlock,
+   `scripts/rpi-wlan-down-ab.sh`, which requires `--apply`
+   and `--i-confirm-stream-egress-eth0`, prints three checks, then restores the host.
    - `copies_per_packet == 1.0` → the copier needs the wireless foothold in order
      to put a second copy on the wire. That names the *class* of device (an L2
      bridge joining the wireless copy onto the wired segment) and, more usefully,
      proves the plan's own fix works: a single-homed source does not duplicate.
    - still `2.0` → the copier is on the wired segment itself, and the inventory
-     walk below stops being optional.
+     walk below stops being optional. **A `2.0` is a null result, not a clearance
+     of any AP** — it says this foothold is not the trigger, nothing more.
+
+   Operating constraints, from infra (2026-12-01), because `wlan0` is **live, not
+   dormant**: it is associated (`-32 dBm`), holds `192.168.0.54/24` by DHCP, and has
+   answered ICMP when `.55` was dead. The test removes a working path.
+   - It is **not** carrying this stream: the collector pins egress with
+     `IP_MULTICAST_IF = 192.168.0.55` (eth0), and per-source attribution has never
+     reported a `.54` source across collector restarts. If eth0's route died, sends
+     would fail rather than silently migrate to `wlan0`.
+   - Run it in a **Ready window only**. On 2026-11-25 the node's failure signature
+     was pod-network operations failing (DNS to CoreDNS, image pulls, sandbox
+     create/delete) while `hostNetwork` workloads kept running — so an odd result
+     means "check pod-network health on that node" before "the copier is odd".
+   - The window needs approval from the human, and must not overlap an RF sweep
+     window: sigproc drives the channelizer on the same node, so a `wlan0` change
+     mid-sweep would confound both experiments at once.
 3. **Conditional on step 2 returning `2.0`:** walk the LAN for a device with both a
    wireless and a wired foothold in this L2: an AP in WDS/repeater mode, a mesh node
    with both backhauls live, or an extender with an Ethernet port. IGMP snooping and
    a querier should be present.
 4. Identify the device by name, model and port.
-5. **Gate (owned by `infra`; the clause below is this repo's proposal):** the
+5. **Gate (owned by `infra`; amended 2026-12-01 in their `5125567`):** the
    copier is identified by name, model and port, **or** step 2 returned `1.0`
    (which identifies its class and proves the fix) — and one of these is true:
    - **(a)** a change on that device, **or single-homing the sender (step 2)**,
@@ -191,9 +208,12 @@ proxying VITA49.2 control traffic.
    NIC prevents host↔pod traffic on that interface and has known multicast
    caveats. `ipvlan` or a bridge is usually the safer attachment for a multicast
    egress. The plan allows "macvlan or bridge" but does not say which to prefer.
-6. **Kernel >= 6.0 on the Pi is a hard gate.** If `rpi-four-2` runs a 5.15 kernel,
-   Cilium multicast cannot work on AArch64 at all and Phase 1 cannot start. This
-   must be checked before anything else; it is not a "verify in passing" item.
+6. ~~**Kernel >= 6.0 on the Pi is a hard gate.**~~ **Answered by infra
+   2026-12-01: it passes.** `rpi-four-2` runs `6.18.34+rpt-rpi-v8` (arm64). All
+   Ready nodes pass: med-laptop-1/2 and sab-laptop-1 at 6.8.0, rpi-four-1 at
+   6.12.62. The one exception is `jetson-1` at `4.9.337-tegra` — NotReady and
+   cordoned, so outside the pool today, but it can never join a multicast-capable
+   overlay if it is returned to service. That is a **constraint, not a blocker**.
 
 ## Decisions taken (2026-11-25)
 
@@ -242,7 +262,8 @@ unverified.
 
 ## Not yet known
 
-- Kernel version on `rpi-four-2` (gates Phase 1).
+- ~~Kernel version on `rpi-four-2`~~ — **answered**: `6.18.34+rpt-rpi-v8`, gate passes
+  (see Risk 6).
 - Which LAN device is the L2 copier (gates Phase 3's "zero unattributed gaps").
   Phase 0 step 2 may answer the direction without ever naming it.
 - Whether the feed can report its own frequency per row (blocks truthful display
